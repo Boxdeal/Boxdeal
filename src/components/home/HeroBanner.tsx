@@ -61,6 +61,8 @@ export function HeroBanner({ banners }: Props) {
 
   const b     = banners[idx];
   const light = b.text_theme === "light";
+  const ctaLinks = b.cta_link.split("|").map((l) => l.trim()).filter(Boolean);
+  if (!ctaLinks.length) ctaLinks.push("/products");
   // Self-contained artwork (Honeywell banner3, Titan banner2, or any banner with no title)
   // shows only the image — no text, button or feature strip on top.
   const hideExtras =
@@ -98,12 +100,23 @@ export function HeroBanner({ banners }: Props) {
           />
         ))}
 
-        {/* Whole-banner click target → product page (sits above images, below controls) */}
-        <Link
-          href={b.cta_link}
-          aria-label={b.title || "View offer"}
-          className="absolute inset-0 z-10"
-        />
+        {/* Banner click targets (sit above images, below controls).
+            cta_link "a|b" splits the banner into equal side-by-side zones —
+            e.g. a two-product banner: left half → product a, right half → product b. */}
+        <div className="absolute inset-0 z-10 flex">
+          {ctaLinks.map((href, i) => (
+            <Link
+              key={href + i}
+              href={href}
+              aria-label={
+                ctaLinks.length > 1
+                  ? `${b.title || "View offer"} (${i + 1} of ${ctaLinks.length})`
+                  : b.title || "View offer"
+              }
+              className="h-full flex-1"
+            />
+          ))}
+        </div>
 
         {/* Text overlay — always left 35%, right 65% reserved for product images.
             pointer-events-none so clicks fall through to the banner-wide link above;
@@ -178,7 +191,7 @@ export function HeroBanner({ banners }: Props) {
 
             {/* CTA Button */}
             <Link
-              href={b.cta_link}
+              href={ctaLinks[0]}
               className={cn(
                 "group pointer-events-auto inline-flex items-center self-start rounded-md font-bold uppercase tracking-wider shadow-md",
                 "transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0",
