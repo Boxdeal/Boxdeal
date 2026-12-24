@@ -391,7 +391,8 @@ $$;
 -- The PDF is rendered on demand from the order; only the invoice NUMBER is
 -- stored (orders.invoice_number / invoice_date), because a GST invoice number
 -- is issued once and never changes. It is issued at delivery by trigger.
--- Prepaid invoices are dated on the order day, COD on the delivery day.
+-- Every invoice is dated on the delivery day. (Online invoices delivered before
+-- 1 Dec 2026 keep the order-day date they were issued with.)
 -- Checked live: all 222 delivered orders carry an invoice number.
 -- ============================================================
 
@@ -413,12 +414,12 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
-  IF NEW.status = 'delivered' AND NEW.invoice_number IS NULL THEN
-    NEW.invoice_number := 'INV' || LPAD(nextval('invoice_seq')::TEXT, 5, '0');
-    NEW.invoice_date := CASE
-      WHEN NEW.payment_method <> 'cod' THEN NEW.placed_at
-      ELSE COALESCE(NEW.delivered_at, NOW())
-    END;
+  IF NEW.status = 'delivered' THEN
+    NEW.delivered_at := COALESCE(NEW.delivered_at, NOW());
+    IF NEW.invoice_number IS NULL THEN
+      NEW.invoice_number := 'INV' || LPAD(nextval('invoice_seq')::TEXT, 5, '0');
+      NEW.invoice_date   := NEW.delivered_at;
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -430,7 +431,7 @@ BEFORE INSERT OR UPDATE ON orders
 FOR EACH ROW
 EXECUTE FUNCTION issue_invoice_on_delivery();
 
--- Early issue (admin download from "packed"). Atomic and idempotent: the
+-- Download fallback, delivered orders only. Atomic and idempotent: the
 -- UPDATE only matches while invoice_number IS NULL, so two concurrent
 -- downloads can never mint two numbers for one order.
 CREATE OR REPLACE FUNCTION issue_invoice_number(p_order_id UUID)
@@ -439,14 +440,20 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_existing TEXT;
+  v_existing     TEXT;
+  v_delivered_at TIMESTAMPTZ;
 BEGIN
-  SELECT o.invoice_number INTO v_existing FROM orders o WHERE o.id = p_order_id;
+  SELECT o.invoice_number, o.delivered_at INTO v_existing, v_delivered_at
+    FROM orders o WHERE o.id = p_order_id;
+
+  IF v_delivered_at IS NULL THEN
+    RAISE EXCEPTION 'Order % has not been delivered — no invoice', p_order_id;
+  END IF;
 
   IF v_existing IS NULL THEN
     UPDATE orders o
     SET invoice_number = 'INV' || LPAD(nextval('invoice_seq')::TEXT, 5, '0'),
-        invoice_date   = CASE WHEN o.payment_method <> 'cod' THEN o.placed_at ELSE NOW() END
+        invoice_date   = o.delivered_at
     WHERE o.id = p_order_id
       AND o.invoice_number IS NULL;
   END IF;

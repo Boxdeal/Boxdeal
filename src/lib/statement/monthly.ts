@@ -1,7 +1,7 @@
 import { fetchAllResult } from "@/lib/admin/fetch-all";
 import { fromZonedTime, formatInTimeZone } from "date-fns-tz";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
-import { orderBucket, returnKind, REVENUE_STATUSES } from "@/lib/admin/order-buckets";
+import { orderBucket, returnKind } from "@/lib/admin/order-buckets";
 import { computeOrderInvoice, INVOICE_ITEM_SELECT, type InvoiceItemRow } from "@/lib/invoice/order";
 import { stateCode, GST_RATE } from "@/lib/invoice/gst";
 
@@ -9,17 +9,19 @@ import { stateCode, GST_RATE } from "@/lib/invoice/gst";
  * The monthly statement: one month of trading, in the two views a shop
  * actually needs.
  *
- * The two halves deliberately count DIFFERENT days, because they answer
- * different questions and merging them would make both wrong:
+ * Both count a sale in the month its parcel was delivered:
  *
- *   business — money earned, keyed on the day the money arrived: COD on
- *              `delivered_at` (the cash only exists once the parcel lands, so
- *              an order placed on the 30th and delivered on the 2nd is next
- *              month's money), online on `placed_at` (paid at checkout).
+ *   business — money earned: COD on `delivered_at`, online on `invoice_date`,
+ *              which is the delivery day too. An online order paid but not
+ *              delivered yet is not earned yet. Using `invoice_date` keeps
+ *              online invoices from before Dec 2026, which are dated on the
+ *              order day, in the month they were already reported in.
  *              Refunded, cancelled and returned orders drop out on their own:
  *              only paid orders in a live/delivered status count.
  *   gst      — tax owed, keyed on `invoice_date`. GST liability arises when
- *              the invoice is raised, whatever the order or delivery date.
+ *              the invoice is raised: the delivery day, online and COD alike.
+ *              (Online invoices delivered before Dec 2026 keep their
+ *              order-day date.)
  *
  * Every GST figure runs through the same `computeOrderInvoice` the customer's
  * PDF uses, so the statement can never report a different number than the
@@ -76,10 +78,9 @@ export interface ActivityCounts {
   placed: number;
   delivered: number;
   /**
-   * Every PAID order placed this month (delivered, plus online orders paid but
-   * still on the way), split by the month the money arrived — online at
-   * checkout, COD on delivery (often next month for late orders). Same rule as
-   * Money Earned and the Money Collected page, so the rows reconcile with both.
+   * Every paid AND delivered order placed this month, split by the month it
+   * counts in under the Money Earned rule (often next month for late orders).
+   * The Money Collected page differs: it counts online money at checkout.
    */
   paidByMonth: MonthSplit[];
   inTransit: number;
@@ -89,11 +90,10 @@ export interface ActivityCounts {
 }
 
 export interface RealisedMoney {
-  /** Paid orders whose money arrived this month (COD delivered + online paid). */
+  /** Paid orders delivered this month, COD and online. */
   orders: number;
   /**
-   * How many of those were for orders placed in an EARLIER month (always COD —
-   * online orders are paid the day they are placed).
+   * How many of those were for orders placed in an EARLIER month.
    * Surfaced because it is the whole reason this count differs from the
    * delivered figure in Order Activity, which is scoped to orders placed in
    * this month — without it the two look like a contradiction.
@@ -110,10 +110,8 @@ export interface RealisedMoney {
   cod: { orders: number; amount: number };
   prepaid: { orders: number; amount: number };
   /**
-   * Online orders paid this month but not delivered yet. Counted above (the
-   * money is in hand) but with no invoice yet: the number is issued on
-   * delivery, dated back to the order day — so this month's invoice count
-   * grows by this many as they land.
+   * Online orders paid this month but not delivered yet. NOT counted
+   * above: each is earned, and invoiced, in the month it is delivered.
    */
   awaitingInvoice: { orders: number; amount: number };
 }
@@ -268,7 +266,8 @@ export async function getMonthlyStatement(month: string): Promise<MonthlyStateme
   const to = range.end.toISOString();
 
   const SLIM = "order_number, status, payment_status, payment_method, placed_at, delivered_at, " +
-    "subtotal, discount_amount, admin_discount, shipping_charge, total_amount, shipping_state";
+    "subtotal, discount_amount, admin_discount, shipping_charge, total_amount, shipping_state, " +
+    "invoice_number, invoice_date";
 
   const [placedRes, deliveredRes, prepaidRes, invoicedRes, returnedRes, voidedRes] = await Promise.all([
     // Activity — every order raised this month, whatever became of it.
@@ -278,15 +277,14 @@ export async function getMonthlyStatement(month: string): Promise<MonthlyStateme
     fetchAllResult((f, t) => admin.from("orders").select(`${SLIM}, items:order_items(product_name, product_sku, quantity, selling_price)`)
       .eq("payment_method", "cod").eq("status", "delivered").eq("payment_status", "paid")
       .gte("delivered_at", from).lt("delivered_at", to).order("id").range(f, t)),
-    // Money earned (online) — paid at checkout this month. Delivery is irrelevant
-    // here: the money is already in hand.
-    fetchAllResult((f, t) => admin.from("orders").select(`${SLIM}, invoice_number, items:order_items(product_name, product_sku, quantity, selling_price)`)
-      .neq("payment_method", "cod").in("status", REVENUE_STATUSES).eq("payment_status", "paid")
-      .gte("placed_at", from).lt("placed_at", to).order("id").range(f, t)),
+    // Money earned (online) — delivered, in the month its invoice is dated.
+    fetchAllResult((f, t) => admin.from("orders").select(`${SLIM}, items:order_items(product_name, product_sku, quantity, selling_price)`)
+      .neq("payment_method", "cod").eq("status", "delivered").eq("payment_status", "paid")
+      .gte("invoice_date", from).lt("invoice_date", to).order("id").range(f, t)),
     // Tax owed — invoices raised this month. Only delivered parcels carry an
     // invoice; the delivered_at guard keeps a stray number on a cancelled or
     // RTO order out of the GST totals even if one ever slips through again.
-    fetchAllResult((f, t) => admin.from("orders").select(`${SLIM}, invoice_number, invoice_date, items:order_items(${INVOICE_ITEM_SELECT})`)
+    fetchAllResult((f, t) => admin.from("orders").select(`${SLIM}, items:order_items(${INVOICE_ITEM_SELECT})`)
       .not("invoice_number", "is", null).not("delivered_at", "is", null)
       .gte("invoice_date", from).lt("invoice_date", to)
       .order("invoice_number", { ascending: true }).order("id").range(f, t)),
@@ -320,10 +318,10 @@ export async function getMonthlyStatement(month: string): Promise<MonthlyStateme
   }
 
   activity.paidByMonth = splitByMonth(
-    paidOfPlaced, (o) => (o.payment_method === "cod" ? o.delivered_at : o.placed_at),
+    paidOfPlaced, (o) => (o.payment_method === "cod" ? o.delivered_at : o.invoice_date ?? null),
   );
 
-  // ── Money earned, by the day the money arrived ──
+  // ── Money earned, by delivery month ──
   const earnedRows = [...(deliveredRes.data ?? []), ...(prepaidRes.data ?? [])] as unknown as OrderRow[];
   const realised: RealisedMoney = {
     orders: 0, fromEarlierMonths: 0, byOrderMonth: [], gross: 0, discount: 0, delivery: 0, net: 0,
@@ -345,10 +343,6 @@ export async function getMonthlyStatement(month: string): Promise<MonthlyStateme
     const side = o.payment_method === "cod" ? realised.cod : realised.prepaid;
     side.orders++;
     side.amount = round2(side.amount + total);
-    if (o.payment_method !== "cod" && !o.invoice_number) {
-      realised.awaitingInvoice.orders++;
-      realised.awaitingInvoice.amount = round2(realised.awaitingInvoice.amount + total);
-    }
 
     for (const it of o.items ?? []) {
       const sku = it.product_sku ?? "—";
@@ -357,6 +351,12 @@ export async function getMonthlyStatement(month: string): Promise<MonthlyStateme
       row.amount = round2(row.amount + num(it.selling_price) * it.quantity);
       productTally.set(sku, row);
     }
+  }
+
+  for (const o of paidOfPlaced) {
+    if (o.payment_method === "cod" || o.invoice_number) continue;
+    realised.awaitingInvoice.orders++;
+    realised.awaitingInvoice.amount = round2(realised.awaitingInvoice.amount + num(o.total_amount));
   }
 
   realised.byOrderMonth = splitByMonth(

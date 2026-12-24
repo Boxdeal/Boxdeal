@@ -44,7 +44,7 @@ export function InvoiceDownloads({
           type="button"
           onClick={() => download("pending")}
           disabled={busy !== null}
-          title="Online orders paid this month but not delivered yet. Printed as DRAFT with no invoice number — the real invoice is issued on delivery."
+          title="Online orders paid this month but not delivered yet. Printed as DRAFT with no invoice number — the real invoice is issued on delivery and counts in that month."
           className={cn(btn, "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100")}
         >
           {busy === "pending" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}

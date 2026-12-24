@@ -46,13 +46,13 @@ export function statementToCsv(s: MonthlyStatement): string {
   out.push(row("  of those, cancelled", s.activity.cancelled));
   out.push(row("  of those, returned / RTO", s.activity.returned));
   out.push(row("  of those, failed / never paid", s.activity.failed));
-  out.push(row("Paid orders, by month the money arrived"));
+  out.push(row("Delivered orders, by month counted in Money Earned"));
   for (const m of s.activity.paidByMonth) {
-    out.push(row(`  paid in ${m.label}`, m.orders, money(m.amount)));
+    out.push(row(`  counted in ${m.label}`, m.orders, money(m.amount)));
   }
 
   blank();
-  out.push(row("MONEY EARNED", "(money that ARRIVED this month: online when paid, COD when delivered; refunds excluded)"));
+  out.push(row("MONEY EARNED", "(paid orders DELIVERED this month, online and COD; refunds excluded)"));
   out.push(row("Metric", "Orders", "Amount"));
   out.push(row("Paid orders", s.realised.orders, money(s.realised.net)));
   for (const m of s.realised.byOrderMonth) {

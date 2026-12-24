@@ -187,7 +187,7 @@ export function StatementDocument({ s }: { s: MonthlyStatement }) {
 
         <Section
           title="MONEY EARNED"
-          note={`Money that arrived in ${s.label}: online orders when paid, COD when delivered. Refunded, cancelled and returned orders are left out.`}
+          note={`Paid orders delivered in ${s.label}, online and COD alike. Online orders delivered before December 2026 count in their order month. Refunded, cancelled and returned orders are left out.`}
         >
           <View style={styles.kpiRow}>
             <Kpi label="PAID ORDERS" value={String(r.orders)} />
@@ -234,13 +234,13 @@ export function StatementDocument({ s }: { s: MonthlyStatement }) {
           {s.activity.paidByMonth.length > 0 && (
             <>
               <View style={[styles.headRow, { marginTop: 8 }]}>
-                <Text style={[styles.th, w(55)]}>PAID ORDERS — WHICH MONTH PAID</Text>
+                <Text style={[styles.th, w(55)]}>DELIVERED ORDERS — COUNTED IN</Text>
                 <Text style={[styles.th, w(20), right]}>ORDERS</Text>
                 <Text style={[styles.th, w(25), right]}>AMOUNT</Text>
               </View>
               {s.activity.paidByMonth.map((m, i) => (
                 <View key={m.month} style={i % 2 ? styles.trAlt : styles.tr}>
-                  <Text style={[styles.td, w(55)]}>Paid in {m.label}</Text>
+                  <Text style={[styles.td, w(55)]}>Counted in {m.label}</Text>
                   <Text style={[styles.tdMuted, w(20), right]}>{m.orders}</Text>
                   <Text style={[styles.td, w(25), right]}>{money(m.amount)}</Text>
                 </View>
@@ -275,7 +275,7 @@ export function StatementDocument({ s }: { s: MonthlyStatement }) {
 
       {/* ── Page 2+: the registers a CA works from ── */}
       <Page size="A4" style={styles.page}>
-        <Section title="GST SUMMARY" note="Invoices raised this month. Tax is owed from the date the invoice is issued, which is why this section counts different days to the sales above.">
+        <Section title="GST SUMMARY" note="Invoices raised this month. Tax is owed from the date the invoice is issued, which is the delivery day.">
           <View style={styles.kpiRow}>
             <Kpi label="INVOICES" value={String(g.invoices.length)} />
             <Kpi label="TAXABLE VALUE" value={`Rs. ${money(g.totals.taxable)}`} />

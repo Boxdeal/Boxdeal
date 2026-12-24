@@ -61,8 +61,8 @@ export default async function StatementPage({
         <div>
           <h2 className="font-semibold text-gray-900">Money Earned</h2>
           <p className="text-sm text-gray-500">
-            Money that <strong>arrived</strong> in {s.label}. Online orders count in the month
-            they were paid; COD orders count in the month they were delivered. Refunded,
+            Paid orders <strong>delivered</strong> in {s.label}, online and COD alike. (Online
+            orders delivered before December 2026 count in the month they were ordered.) Refunded,
             cancelled and returned orders are left out.
           </p>
         </div>
@@ -138,12 +138,12 @@ export default async function StatementPage({
           {s.activity.paidByMonth.length > 0 && (
             <div className="mt-4 border-t border-gray-100 pt-3">
               <p className="mb-2 text-sm font-medium text-gray-900">
-                {s.activity.paidByMonth.reduce((n, r) => n + r.orders, 0)} paid orders from {s.label} — which
-                month was the money received?
+                {s.activity.paidByMonth.reduce((n, r) => n + r.orders, 0)} delivered orders from {s.label} — which
+                month&apos;s Money Earned are they in?
               </p>
               <MonthSplitTable
                 rows={s.activity.paidByMonth}
-                rowLabel={(r) => `Paid in ${r.label}`}
+                rowLabel={(r) => `Counted in ${r.label}`}
                 current={s.month}
               />
             </div>
@@ -186,9 +186,9 @@ export default async function StatementPage({
           <div className="max-w-3xl">
             <h2 className="font-semibold text-gray-900">GST</h2>
             <p className="text-sm text-gray-500">
-              Invoices dated this month. An invoice is issued when the parcel is delivered — online
-              orders are dated on their order day, COD on the delivery day. Prices are GST-inclusive
-              at {s.rate}%.
+              Invoices dated this month. An invoice is issued when the parcel is delivered and
+              dated that day, online and COD alike. (Online invoices delivered before December 2026
+              carry their order date.) Prices are GST-inclusive at {s.rate}%.
             </p>
           </div>
           <InvoiceDownloads
@@ -200,7 +200,7 @@ export default async function StatementPage({
             title="Invoices raised" value={g.invoices.length} icon={Receipt}
             subtitle={
               s.realised.awaitingInvoice.orders > 0
-                ? `+${s.realised.awaitingInvoice.orders} online order${s.realised.awaitingInvoice.orders === 1 ? "" : "s"} paid but not delivered yet — invoice comes on delivery`
+                ? `+${s.realised.awaitingInvoice.orders} online order${s.realised.awaitingInvoice.orders === 1 ? "" : "s"} paid but not delivered yet — counted in the month of delivery`
                 : undefined
             }
           />

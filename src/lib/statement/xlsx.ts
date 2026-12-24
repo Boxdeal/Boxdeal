@@ -203,12 +203,12 @@ function summarySheet(wb: ExcelJS.Workbook, s: MonthlyStatement) {
   line("Cancelled", s.activity.cancelled, null, { sub: true });
   line("Returned / RTO", s.activity.returned, null, { sub: true });
   line("Failed / never paid", s.activity.failed, null, { sub: true });
-  line("Paid orders, by month the money arrived", null, null, { bold: true });
+  line("Delivered orders, by month counted in Money Earned", null, null, { bold: true });
   for (const m of s.activity.paidByMonth) {
-    line(`Paid in ${m.label}`, m.orders, m.amount, { sub: true });
+    line(`Counted in ${m.label}`, m.orders, m.amount, { sub: true });
   }
 
-  section("MONEY EARNED", "Money that ARRIVED this month: online when paid, COD when delivered. Refunds excluded", ["Metric", "Orders", "Amount (₹)"]);
+  section("MONEY EARNED", "Paid orders DELIVERED this month, online and COD. Refunds excluded", ["Metric", "Orders", "Amount (₹)"]);
   line("Paid orders", s.realised.orders, s.realised.net, { bold: true });
   for (const m of s.realised.byOrderMonth) {
     line(`Ordered in ${m.label}`, m.orders, m.amount, { sub: true });
