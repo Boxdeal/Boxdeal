@@ -2,15 +2,16 @@ import { listAllAuthUsers } from "./fetch-all";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
 // Free-text search for the admin orders list. One box has to cover everything
-// support gets asked about — order number, AWB, courier, customer name/phone/
+// support gets asked about — order number, invoice number, AWB, courier, customer name/phone/
 // email, address, coupon, payment ids, even a product inside the order — so the
 // query is turned into a single PostgREST `or=(...)` filter over the orders
-// table, plus id lists gathered from the related tables (order_items, profiles,
-// auth users) that can't be reached from an `orders` filter directly.
+// table, plus id lists gathered from the related tables (order_items,
+// voided_invoices, profiles, auth users) that can't be reached from an `orders` filter directly.
 
 /** Text columns on `orders` worth matching directly. */
 const ORDER_TEXT_COLUMNS = [
   "order_number",
+  "invoice_number",
   "shipping_full_name",
   "shipping_phone",
   "shipping_address1",
@@ -65,12 +66,14 @@ export async function buildOrderSearchFilter(rawQuery: string): Promise<string |
     clauses.push(`shipping_phone.ilike.%${bare}%`, `tracking_number.ilike.%${digits}%`);
   }
 
-  const [itemOrderIds, userIds] = await Promise.all([
+  const [itemOrderIds, voidedOrderIds, userIds] = await Promise.all([
     findOrderIdsByProduct(admin, pattern),
+    findOrderIdsByVoidedInvoice(admin, pattern),
     findUserIds(admin, q, pattern),
   ]);
 
-  if (itemOrderIds.length) clauses.push(`id.in.(${itemOrderIds.join(",")})`);
+  const relatedOrderIds = [...new Set([...voidedOrderIds, ...itemOrderIds])].slice(0, MAX_RELATED_IDS);
+  if (relatedOrderIds.length) clauses.push(`id.in.(${relatedOrderIds.join(",")})`);
   if (userIds.length) clauses.push(`user_id.in.(${userIds.join(",")})`);
 
   return clauses.join(",");
@@ -87,6 +90,20 @@ async function findOrderIdsByProduct(admin: Admin, pattern: string): Promise<str
     .limit(MAX_RELATED_IDS * 4);
 
   return [...new Set((data ?? []).map((r) => r.order_id as string))].slice(0, MAX_RELATED_IDS);
+}
+
+/**
+ * Orders whose invoice was voided — the number is cleared off the order itself,
+ * but a customer or accountant may still quote it from an old PDF.
+ */
+async function findOrderIdsByVoidedInvoice(admin: Admin, pattern: string): Promise<string[]> {
+  const { data } = await admin
+    .from("voided_invoices")
+    .select("order_id")
+    .ilike("invoice_number", pattern)
+    .limit(MAX_RELATED_IDS);
+
+  return (data ?? []).map((r) => r.order_id as string);
 }
 
 /**

@@ -49,7 +49,7 @@ export function OrdersSearch({ resultCount }: { resultCount?: number }) {
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="Search order no, AWB, name, phone, email, city, product, coupon…"
+          placeholder="Search order no, invoice no, AWB, name, phone, email, city, product, coupon…"
           aria-label="Search orders"
           className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-10 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
         />
